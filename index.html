@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CalibraLab · UV–Vis calibration</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f6;color:#122e37;font:15px/1.5 system-ui,sans-serif}
+header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{background:#102f38;color:white;padding:17px max(5%,(100% - 1130px)/2);font-size:21px;font-weight:700}
+header span{color:#87e8cd}header small{font-size:12px;font-weight:500;color:#bbded9}
+main{width:min(1130px,92%);margin:30px auto}h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,36px);letter-spacing:-1.2px}h2{font-size:18px;letter-spacing:-.35px}
+p,small,summary{color:#506972}button,select,input,textarea{font:inherit;color:inherit;border:1px solid #c9d7da;background:white;padding:9px 13px;border-radius:9px}
+button,select,summary{cursor:pointer}button{font-weight:600;font-size:14px}button:hover{background:#e3f5ef}button.primary{background:#09685b;color:white;border-color:#09685b}button:disabled{opacity:.5;cursor:default}
+.grid{display:grid;grid-template-columns:340px minmax(0,1fr);gap:18px;margin-top:24px}
+section,details{overflow-wrap:anywhere;background:white;border:1px solid #dce5e6;padding:22px;border-radius:16px;margin-bottom:16px;box-shadow:0 3px 8px #19394505}
+label,summary{font-size:14px;font-weight:600}label{display:block;margin-top:14px}textarea,input,select{display:block;width:100%;margin-top:6px}textarea{resize:vertical;font:16px/1.55 monospace;background:#f7fafb;white-space:pre;tab-size:8}
+.row label{flex:1;min-width:109px}nav{justify-content:flex-start;gap:8px}
+.tag{font:700 11px monospace;letter-spacing:1px;background:#dbf6ec;color:#086557;padding:6px 10px;border-radius:6px}
+#notice{color:#8d3606;background:#fff1dc;border-radius:9px;padding:12px;margin-bottom:12px}#notice:empty{display:none}
+.hero{background:#103d43;color:white;border:none}.hero strong{font-size:34px;letter-spacing:-1px}.hero p{color:#c6e9e4}.hero small{color:#a9f1d8}
+#graph{width:100%;display:block;margin:10px auto}#metrics{font:600 14px/1.8 monospace;overflow-wrap:anywhere}
+table{width:100%;text-align:right;border-collapse:collapse;font:14px/2 monospace}th,td{border-bottom:1px solid #e3ecec;padding:4px}th{font:600 13px system-ui}
+details p{margin:10px 0}summary{color:#09685b}footer{font-size:13px;color:#546b72}
+@media(max-width:830px){.grid{grid-template-columns:minmax(0,1fr)}aside,article{min-width:0}section,details{padding:16px}.grid{gap:0}main{margin-top:18px}header small{display:none}}
+@media print{nav,button,textarea,footer,aside section:first-child{display:none}body,section,.hero,.hero p,.hero small{background:white;color:black}main{width:100%;margin:0}.grid{display:block}section,details{padding:8px;margin:5px 0}#graph{max-height:270px}tr{break-inside:avoid}}
+</style>
+<header><div><span>◒</span> Calibra<span>Lab</span></div><small>UV–VIS   /   OFFLINE WORKSPACE</small></header>
+<main>
+<div class="row"><div><h1>Calibration curve <span class="tag" id="mode">EXAMPLE</span></h1><p>Estimate concentration from absorbance.</p></div>
+<nav><button id="csv">↓ Results CSV</button><button class="primary" id="report">Print / PDF</button></nav></div>
+<div class="grid"><aside>
+<section><div class="row"><h2>Standards</h2></div>
+<label for="data">Concentration, absorbance</label>
+<small>Paste two columns from a spreadsheet or use comma-separated pairs. No header.</small>
+<textarea id="data" rows="7" spellcheck="false" maxlength="30000"></textarea>
+<nav style="margin-top:10px"><button id="demo">Load example</button><button id="clear">Clear</button></nav>
+<label>Concentration unit<select id="unit"><option>mg/L</option><option>µg/mL</option><option>µmol/L</option><option>mmol/L</option><option>mol/L</option></select></label>
+<small>Changing the label keeps your numbers.</small>
+</section>
+<section><h2>Unknown sample</h2>
+<div class="row"><label>Absorbance<input id="reading" inputmode="decimal"></label><label>Dilution factor<input id="factor" inputmode="decimal"></label></div>
+<small>Use 1 for undiluted samples. For 5 mL made up to 50 mL, enter 10.</small></section>
+</aside><article>
+<div id="notice" role="alert"></div>
+<div id="results">
+<section class="hero" aria-live="polite"><div class="row"><div><small>Original concentration</small><br><strong id="answer"></strong></div><span class="tag" id="status"></span></div><p id="math"></p></section>
+<section><div class="row"><h2 id="chartName">Absorbance vs concentration</h2><button id="toggle">Show residuals</button></div>
+<svg id="graph" viewBox="0 0 620 300" role="img" aria-label="Calibration plot"></svg>
+<div id="metrics"></div><p id="quality"></p></section>
+<details id="details"><summary>Check calculations and readings</summary><p>Fit A = mC + b by least squares. Divide the sum of (C − mean C)(A − mean A) by the sum of (C − mean C)² to get m. Then b = mean A − m × mean C.</p>
+<p id="steps"></p><p>Residual = measured − fitted absorbance. Check for curvature and unusual points even when R² is high.</p>
+<div style="overflow:auto"><table><thead><tr><th id="col">C</th><th>Measured</th><th>Fitted</th><th>Residual</th></tr></thead><tbody id="rows"></tbody></table></div></details>
+</div></article></div>
+<footer>For teaching and practice. Use standards and samples measured under the same conditions. Data stays in this tab. Export before closing.</footer>
+</main>
+<script id="analysis">
+function number(s) {
+  if(!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s.trim())) return NaN;
+  return Number(s);
+}
+function analyze(input,reading,factor){
+  const points=[];
+  for(const [i,line] of input.split(/\r?\n/).entries()){
+    if(!line.trim()) continue;
+    const cells=line.trim().split(/[,;\t]/).map(number);
+    if(cells.length!==2 || !cells.every(Number.isFinite) || cells[0]<0)
+      throw Error('Check row '+(i+1)+'. Enter a nonnegative concentration and a numeric absorbance.');
+    points.push(cells);
+  }
+  const n=points.length;
+  if(n>500 || new Set(points.map(p=>p[0])).size<3)
+    throw Error('Enter at least three distinct standard concentrations and up to 500 rows.');
+  const a=number(reading), d=number(factor);
+  if(!Number.isFinite(a)||!Number.isFinite(d)||d<1) throw Error('Enter sample absorbance and a dilution factor of at least 1.');
+  const sum=f=>points.reduce((s,[x,y])=>s+f(x,y),0);
+  const xbar=sum(x=>x)/n, ybar=sum((x,y)=>y)/n;
+  const xx=sum(x=>(x-xbar)**2),xy=sum((x,y)=>(x-xbar)*(y-ybar));
+  const m=xy/xx,b=ybar-m*xbar;
+  if(!(m>0)) throw Error('This method requires increasing absorbance. Check the standards and column order.');
+  const rows=points.map(([x,y])=>[x,y,m*x+b,y-(m*x+b)]);
+  const ss=rows.reduce((s,r)=>s+r[3]**2,0);
+  const r2=1-ss/sum((x,y)=>(y-ybar)**2);
+  const xs=points.map(p=>p[0]),lo=Math.min(...xs),hi=Math.max(...xs);
+  const sample=(a-b)/m,original=sample*d;
+  if(![m,b,r2,sample,original,xx,xy].every(Number.isFinite)) throw Error('Values exceed numeric limits. Rescale your units.');
+  const tol=1e-12*hi;
+  const inside=sample>=0 && sample>=lo-tol && sample<=hi+tol;
+  return {rows,m,b,r2,lo,hi,sample,original,inside,xx,xy,xbar,ybar,a,d};
+}
+</script>
+<script>
+const $=id=>document.getElementById(id), fmt=v=>String(+v.toPrecision(5));
+const show=(id,value)=>$(id).textContent=value;
+let fit,residual=false;
+function draw(){
+  const {rows,m,b,lo,hi,a,inside,sample}=fit;
+  const ys=rows.flatMap(r=>residual?[r[3],0]:[r[1],r[2]]);
+  const min=Math.min(...ys),max=Math.max(...ys),pad=(max-min||1)*.1;
+  const y0=min-pad,y1=max+pad;
+  const X=x=>98+478*(x-lo)/(hi-lo),Y=y=>249-220*(y-y0)/(y1-y0);
+  const line=(x,y,u,v,c,w=1)=>`<line x1="${x}" y1="${y}" x2="${u}" y2="${v}" stroke="${c}" stroke-width="${w}"/>`;
+  const label=(x,y,t,anchor='middle')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" fill="#3c5963" font-size="14">${t}</text>`;
+  let svg=label(98,16,residual?'Residual':'Absorbance','start');
+  for(let i=0;i<=4;i++){
+    const x=lo+(hi-lo)*i/4,y=y0+(y1-y0)*i/4;
+    svg+=line(98,Y(y),576,Y(y),'#dde7e8')+line(X(x),29,X(x),249,'#edf2f3');
+    svg+=label(88,Y(y)+5,fmt(y),'end')+label(X(x),270,fmt(x));
+  }
+  svg+=label(337,297,'Concentration ('+$('unit').value+')');
+  svg+=line(98,Y(residual?0:m*lo+b),576,Y(residual?0:m*hi+b),'#087967',2.5);
+  for(const r of rows){
+    const y=r[residual?3:1];
+    svg+=`<circle cx="${X(r[0])}" cy="${Y(y)}" r="5.5" fill="#103d43" stroke="white" stroke-width="1.5"><title>${r[0]}, ${fmt(y)}</title></circle>`;
+  }
+  if(inside&&!residual){
+    svg+=line(X(sample),Y(a),X(sample),249,'#d75c19',2)+line(98,Y(a),X(sample),Y(a),'#d75c19',2);
+    svg+=`<circle cx="${X(sample)}" cy="${Y(a)}" r="6" fill="#d75c19" stroke="white"><title>Unknown sample</title></circle>`;
+  }
+  $('graph').innerHTML=svg;
+  show('chartName',residual?'Residuals vs concentration':'Absorbance vs concentration');
+  $('graph').setAttribute('aria-label',$('chartName').textContent);
+  show('toggle',residual?'Show calibration':'Show residuals');
+}
+function update(){
+  try{
+    fit=analyze($('data').value,$('reading').value,$('factor').value);
+  }catch(e){
+    fit=null;show('notice',e.message);$('results').hidden=true;
+    $('csv').disabled=$('report').disabled=true;return;
+  }
+  $('results').hidden=false;$('csv').disabled=$('report').disabled=false;
+  const {rows,m,b,r2,sample,original,inside,lo,hi,xx,xy,xbar,ybar,a,d}=fit,u=$('unit').value;
+  show('notice',inside?'':'Outside the calibrated range. Check the reading or measure suitable standards before reporting a concentration.');
+  show('answer',inside?fmt(original)+' '+u:'Result withheld');
+  show('status',inside?'IN RANGE':'CHECK SAMPLE');
+  show('math',inside?'Measured solution '+fmt(sample)+' '+u+' × dilution factor '+d:'Standard range '+lo+'–'+hi+' '+u);
+  show('metrics','A = '+fmt(m)+' C '+(b<0?'− ':'+ ')+fmt(Math.abs(b))+'   ·   R² = '+r2.toFixed(5));
+  show('quality',rows.length+' standards · '+lo+'–'+hi+' '+u+(inside&&!residual?' · Orange marks the measured sample.':''));
+  show('steps','m = '+fmt(xy)+' / '+fmt(xx)+'. Mean C = '+fmt(xbar)+', mean A = '+fmt(ybar)+'. Sample absorbance = '+a+'. Dilution factor = '+d+'. '+(inside?'Original C = ('+a+' − ('+fmt(b)+')) / '+fmt(m)+' × '+d+' ≈ '+fmt(original)+' '+u+'.':''));
+  show('col','C ('+u+')');
+  $('rows').innerHTML=rows.map(r=>'<tr>'+r.map((v,i)=>'<td>'+(i<2?v:fmt(v))+'</td>').join('')+'</tr>').join('');
+  draw();
+}
+function reset(example){
+  $('data').value=example?'0, 0.011\n2, 0.171\n4, 0.325\n6, 0.496\n8, 0.641\n10, 0.816':'';
+  $('reading').value=example?'0.431':'';$('factor').value=example?'5':'1';
+  $('unit').selectedIndex=0;residual=false;show('mode',example?'EXAMPLE':'CUSTOM');update();
+}
+document.addEventListener('input',()=>{show('mode','CUSTOM');update()});
+$('clear').onclick=()=>{reset(false);$('data').focus()};
+$('demo').onclick=()=>reset(true);
+$('toggle').onclick=()=>{residual=!residual;draw()};
+$('report').onclick=()=>{$('details').open=true;window.print()};
+$('csv').onclick=()=>{
+  const {rows,m,b,r2,a,d,inside,original,sample}=fit;
+  const lines=[['concentration ('+$('unit').value+')','absorbance','fitted','residual'],...rows,[],
+    ['dataset',$('mode').textContent],['slope',m],['intercept',b],['R squared',r2],['unknown absorbance',a],['dilution factor',d],
+    ['measured concentration',inside?sample:'out of range'],['original concentration',inside?original:'withheld']];
+  const url=URL.createObjectURL(new Blob(['\uFEFF'+lines.map(r=>r.join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  const el=document.createElement('a');el.href=url;el.download='calibration.csv';el.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+};
+reset(true);
+</script>
+</html>
